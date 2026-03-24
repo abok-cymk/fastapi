@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  CUSTOMER
+}
+
+enum BookingStatusType {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                  String           @id @default(uuid()) @db.Uuid
+  email               String           @unique
+  passwordHash        String
+  role                UserRole         @default(CUSTOMER)
+  fullName            String?
+  phone               String?
+  onboardingStep      Int              @default(0)
+  onboardingCompleted Boolean          @default(false)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  devices             Device[]
+  bookings            Booking[]
+  sessions            AuthSession[]
+  idempotencyKeys     IdempotencyKey[]
+}
+
+model Device {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  brand     String
+  model     String
+  issueType String
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookings  Booking[]
+
+  @@index([userId])
+}
+
+model Booking {
+  id           String            @id @default(uuid()) @db.Uuid
+  userId       String            @db.Uuid
+  deviceId     String            @db.Uuid
+  slotStart    DateTime
+  slotEnd      DateTime
+  issueSummary String
+  status       BookingStatusType @default(PENDING)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       Device            @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([deviceId, slotStart])
+  @@index([status, slotStart])
+}
+
+model AuthSession {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @db.Uuid
+  tokenFamilyId       String    @db.Uuid
+  refreshJti          String    @unique @db.Uuid
+  refreshTokenHash    String
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  replacedBySessionId String?   @db.Uuid
+  createdAt           DateTime  @default(now())
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([tokenFamilyId])
+  @@index([expiresAt])
+}
+
+model IdempotencyKey {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  key          String
+  requestHash  String
+  responseBody Json
+  responseCode Int
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([expiresAt])
+}
